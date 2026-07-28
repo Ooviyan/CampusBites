@@ -12,6 +12,11 @@ const userSchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+      uppercase: true,
+    },
+    password: {
+      type: String,
+      required: true,
     },
     role: {
       type: String,
@@ -22,7 +27,7 @@ const userSchema = new mongoose.Schema(
     wallet_balance: {
       type: Number,
       required: true,
-      default: 0,
+      default: 200,
       min: 0,
     },
   },
@@ -32,4 +37,3 @@ const userSchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.model('User', userSchema);
-

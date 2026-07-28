@@ -32,6 +32,11 @@ const menuItemSchema = new mongoose.Schema(
       enum: ['veg', 'non-veg'],
       required: true,
     },
+    counter: {
+      type: String,
+      enum: ['Fast Food', 'Snacks', 'Fresh Juice', 'Biriyani', 'Breakfast', 'None'],
+      default: 'None',
+    },
   },
   {
     timestamps: true,

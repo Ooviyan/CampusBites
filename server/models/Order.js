@@ -18,6 +18,10 @@ const orderItemSchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
+    orderNumber: {
+      type: Number,
+      unique: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -35,20 +39,33 @@ const orderSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Pending', 'Cooking', 'Ready', 'Completed'],
+      enum: ['Queued', 'Pending', 'Cooking', 'Ready', 'Completed'],
       default: 'Pending',
       required: true,
     },
     paymentMethod: {
       type: String,
       required: true,
-      enum: ['wallet', 'cash', 'upi'],
+      enum: ['cash', 'upi', 'card'],
+    },
+    counter: {
+      type: String,
+      enum: ['Fast Food', 'Snacks', 'Fresh Juice', 'Biriyani', 'Breakfast', 'None'],
+      default: 'None',
     },
   },
   {
     timestamps: true,
   },
 );
+
+// Auto-assign the next orderNumber before first save
+orderSchema.pre('save', async function () {
+  if (this.isNew) {
+    const count = await mongoose.model('Order').countDocuments();
+    this.orderNumber = count + 1;
+  }
+});
 
 module.exports = mongoose.model('Order', orderSchema);
 

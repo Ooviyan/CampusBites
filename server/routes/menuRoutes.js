@@ -17,7 +17,7 @@ router.get('/', async (req, res) => {
 // POST /api/menu - add a new menu item
 router.post('/', async (req, res) => {
   try {
-    const { name, category, price, veg_or_nonveg, imageUrl } = req.body;
+    const { name, category, price, veg_or_nonveg, imageUrl, counter } = req.body;
 
     if (!name || !category || typeof price !== 'number' || !veg_or_nonveg) {
       return res.status(400).json({ message: 'Missing or invalid required fields' });
@@ -29,6 +29,7 @@ router.post('/', async (req, res) => {
       price,
       veg_or_nonveg,
       imageUrl: imageUrl || '',
+      counter: counter || 'None',
     });
 
     const savedItem = await newItem.save();
@@ -39,7 +40,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT /api/menu/:id - toggle isAvailable
+// PUT /api/menu/:id - full edit OR toggle isAvailable (no body = toggle)
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -49,15 +50,29 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ message: 'Menu item not found' });
     }
 
-    item.isAvailable = !item.isAvailable;
-    const updated = await item.save();
+    const { name, category, price, veg_or_nonveg, imageUrl, counter, toggleAvailability } = req.body || {};
 
+    if (toggleAvailability || Object.keys(req.body || {}).length === 0) {
+      // Legacy toggle behaviour
+      item.isAvailable = !item.isAvailable;
+    } else {
+      // Full edit
+      if (name !== undefined) item.name = name;
+      if (category !== undefined) item.category = category;
+      if (price !== undefined) item.price = price;
+      if (veg_or_nonveg !== undefined) item.veg_or_nonveg = veg_or_nonveg;
+      if (imageUrl !== undefined) item.imageUrl = imageUrl;
+      if (counter !== undefined) item.counter = counter;
+    }
+
+    const updated = await item.save();
     res.json(updated);
   } catch (error) {
     console.error('Error updating menu item:', error);
     res.status(500).json({ message: 'Failed to update menu item' });
   }
 });
+
 
 // DELETE /api/menu/:id - delete a menu item
 router.delete('/:id', async (req, res) => {

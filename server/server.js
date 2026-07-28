@@ -7,6 +7,9 @@ require('dotenv').config();
 
 const menuRoutes = require('./routes/menuRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const authRoutes = require('./routes/authRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
 
 const app = express();
 const server = http.createServer(app);
@@ -36,6 +39,9 @@ app.use(express.json());
 // Routes
 app.use('/api/menu', menuRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/payment', paymentRoutes);
+app.use('/api/settings', settingsRoutes);
 
 // Basic health check route
 app.get('/', (req, res) => {
@@ -52,21 +58,28 @@ io.on('connection', (socket) => {
 });
 
 // MongoDB connection
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/campusbites';
+const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/campusbites';
+console.log('Attempting to connect to MongoDB...');
 
 mongoose
   .connect(MONGO_URI)
   .then(() => {
-    console.log('Connected to MongoDB');
+    console.log('Successfully connected to MongoDB');
   })
   .catch((err) => {
-    console.error('MongoDB connection error:', err);
-    process.exit(1);
+    console.error('CRITICAL: MongoDB connection error:', err.message);
+    console.log('Continuing server startup (routes will fail but health check may work)...');
   });
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 10000; // Render default is 10000
 
-server.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('--- SERVER STARTUP DIAGNOSTICS ---');
+  console.log(`Time: ${new Date().toISOString()}`);
+  console.log(`Port: ${PORT}`);
+  console.log(`NODE_ENV: ${process.env.NODE_ENV}`);
+  console.log(`MONGODB_URI exists: ${!!(process.env.MONGODB_URI || process.env.MONGO_URI)}`);
+  console.log(`CLIENT_ORIGIN: ${process.env.CLIENT_ORIGIN || 'Not set (defaults to localhost:3000)'}`);
+  console.log('---------------------------------');
+  console.log(`Server is LIVE on 0.0.0.0:${PORT}`);
 });
-

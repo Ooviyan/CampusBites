@@ -36,40 +36,66 @@ router.post('/', async (req, res) => {
       quantity: it.quantity,
     }));
 
-    const totalAmount = await calculateTotalAmount(normalizedItems);
+    // Fetch menu items to get their counters and prices
+    const itemIds = normalizedItems.map((it) => it.menuItem);
+    const menuItems = await MenuItem.find({ _id: { $in: itemIds } }).lean();
+    const menuMap = new Map(menuItems.map((m) => [m._id.toString(), m]));
 
-    if (totalAmount <= 0) {
-      return res.status(400).json({ message: 'Total amount must be greater than 0' });
+    // Group items by counter
+    const counterGroups = {};
+    for (const it of normalizedItems) {
+      const dbItem = menuMap.get(it.menuItem.toString());
+      if (!dbItem) continue;
+      const counter = dbItem.counter || 'None';
+      if (!counterGroups[counter]) counterGroups[counter] = { items: [], totalAmount: 0 };
+      counterGroups[counter].items.push(it);
+      counterGroups[counter].totalAmount += (dbItem.price || 0) * it.quantity;
     }
 
-    const order = new Order({
-      userId: new mongoose.Types.ObjectId(userId),
-      items: normalizedItems,
-      totalAmount,
-      status: 'Pending',
-      paymentMethod: paymentMethod || 'wallet',
-    });
+    const activeCount = await Order.countDocuments({ status: { $in: ['Pending', 'Cooking', 'Ready'] } });
+    const initialStatus = activeCount >= 30 ? 'Queued' : 'Pending';
 
-    const saved = await order.save();
-    const populated = await saved.populate('items.menuItem');
-
-    // Emit newOrder event via Socket.io
+    const savedOrders = [];
     const io = req.app.get('io');
-    if (io) {
-      io.emit('newOrder', populated);
+    const uId = new mongoose.Types.ObjectId(userId);
+    const pMethod = paymentMethod || 'cash';
+
+    for (const [counterName, group] of Object.entries(counterGroups)) {
+      if (group.totalAmount <= 0 || group.items.length === 0) continue;
+      
+      const order = new Order({
+        userId: uId,
+        items: group.items,
+        totalAmount: group.totalAmount,
+        status: initialStatus,
+        paymentMethod: pMethod,
+        counter: counterName,
+      });
+
+      const saved = await order.save();
+      const populated = await saved.populate('items.menuItem');
+      savedOrders.push(populated);
+
+      if (io) {
+        io.emit('newOrder', populated);
+      }
     }
 
-    res.status(201).json(populated);
+    if (savedOrders.length === 0) {
+      return res.status(400).json({ message: 'Failed to create any valid orders from the items provided' });
+    }
+
+    res.status(201).json({ orders: savedOrders });
   } catch (error) {
     console.error('Error creating order:', error);
     res.status(500).json({ message: 'Failed to create order' });
   }
 });
 
-// GET /api/orders/active - fetch all non-completed orders
+// GET /api/orders/active - fetch all active orders (not completed, not queued)
 router.get('/active', async (req, res) => {
   try {
-    const orders = await Order.find({ status: { $ne: 'Completed' } })
+    const orders = await Order.find({ status: { $in: ['Pending', 'Cooking', 'Ready'] } })
       .populate('items.menuItem')
       .sort({ createdAt: -1 });
 
@@ -86,7 +112,7 @@ router.put('/:id/status', async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
-    const allowedStatuses = ['Pending', 'Cooking', 'Ready', 'Completed'];
+    const allowedStatuses = ['Queued', 'Pending', 'Cooking', 'Ready', 'Completed'];
     if (!status || !allowedStatuses.includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
@@ -101,8 +127,27 @@ router.put('/:id/status', async (req, res) => {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    // Emit orderStatusUpdated event
     const io = req.app.get('io');
+
+    // If order is completed, check if we can pull from the queue
+    if (updated.status === 'Completed') {
+      const activeCount = await Order.countDocuments({ status: { $in: ['Pending', 'Cooking', 'Ready'] } });
+      if (activeCount < 30) {
+        const nextInQueue = await Order.findOneAndUpdate(
+          { status: 'Queued' },
+          { status: 'Pending' },
+          { sort: { createdAt: 1 }, new: true }
+        ).populate('items.menuItem');
+
+        if (nextInQueue && io) {
+          io.emit('orderStatusUpdated', nextInQueue);
+          // Emit newOrder to KDS so it inserts it into the Pending column seamlessly
+          io.emit('newOrder', nextInQueue);
+        }
+      }
+    }
+
+    // Emit orderStatusUpdated event
     if (io) {
       io.emit('orderStatusUpdated', updated);
     }
